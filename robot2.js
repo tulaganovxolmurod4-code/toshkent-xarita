@@ -1,0 +1,202 @@
+(function () {
+if (!window.THREE) return;
+const T = THREE;
+
+// ---------- Uycha, robot oynasi, gap pufagi ----------
+const st = document.createElement('style');
+st.textContent = `
+#house{position:fixed;left:8px;width:100px;height:100px;z-index:3;cursor:pointer}
+#house svg{width:100%;height:100%;display:block}
+#snd{position:absolute;right:-4px;bottom:-4px;width:30px;height:30px;border:0;border-radius:50%;background:#1b212b;color:#fff;font-size:14px;cursor:pointer;box-shadow:0 2px 6px #0007}
+#rbox{position:fixed;left:0;top:0;width:200px;height:200px;z-index:4;pointer-events:none;transition:transform 1s cubic-bezier(.55,0,.25,1)}
+#rbox canvas{width:100%;height:100%;display:block}
+#rbox.sleeping canvas{pointer-events:auto;cursor:pointer}
+#bub{position:fixed;z-index:7;transform:translate(-50%,-100%);max-width:230px;padding:9px 13px;border-radius:16px;background:#fff;color:#14181f;font:600 15px/1.25 system-ui,sans-serif;opacity:0;pointer-events:none;transition:opacity .3s,left 1s,top 1s;text-align:center}
+#bub.on{opacity:1}
+#bub.z{background:none;color:#cfe3ff;font-size:22px;letter-spacing:5px;animation:zz 2.6s ease-in infinite}
+@keyframes zz{0%{opacity:0;margin-top:8px}40%{opacity:1}100%{opacity:0;margin-top:-18px}}`;
+document.head.appendChild(st);
+
+const house = document.createElement('div');
+house.id = 'house';
+house.innerHTML = '<svg viewBox="0 0 116 116"><path d="M6 52 58 8l52 44z" fill="#2f7fe0"/><path d="M6 52 58 8l52 44" stroke="#fff" stroke-width="3" fill="none" stroke-linejoin="round" opacity=".8"/><rect x="14" y="52" width="88" height="58" rx="6" fill="#26303f"/><path d="M30 110V70a28 28 0 0 1 56 0v40z" fill="#0d1118"/><circle cx="58" cy="30" r="6" fill="#ffd45a"/></svg><button id="snd" aria-label="Xurrak ovozi">🔊</button>';
+const box = document.createElement('div'); box.id = 'rbox';
+const bub = document.createElement('div'); bub.id = 'bub';
+document.body.append(house, box, bub);
+const sheetEl = document.getElementById('sheet');
+
+// ---------- Three.js sahna ----------
+const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(200, 200);
+box.appendChild(renderer.domElement);
+const scene = new T.Scene();
+const cam = new T.PerspectiveCamera(30, 1, .1, 50);
+cam.position.set(0, .5, 5.6); cam.lookAt(0, .5, 0);
+scene.add(new T.HemisphereLight(0xffffff, 0x6f8fb8, .95));
+const sun = new T.DirectionalLight(0xffffff, 1.15); sun.position.set(2, 3, 4); scene.add(sun);
+const rim = new T.PointLight(0x5ab0ff, 1.2, 12); rim.position.set(-3, 2, -2); scene.add(rim);
+
+const white = new T.MeshStandardMaterial({ color: 0xf2f5fa, roughness: .3, metalness: .15 });
+const grey = new T.MeshStandardMaterial({ color: 0x8fa0b5, roughness: .5, metalness: .4 });
+const dark = new T.MeshStandardMaterial({ color: 0x0c1017, roughness: .15, metalness: .7 });
+const glow = new T.MeshStandardMaterial({ color: 0x7fd0ff, emissive: 0x4fb8ff, emissiveIntensity: 1.1 });
+const pink = new T.MeshStandardMaterial({ color: 0xff9bb0, emissive: 0xff6f91, emissiveIntensity: .35 });
+const sph = r => new T.SphereGeometry(r, 32, 24);
+function mesh(g, m, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
+  const o = new T.Mesh(g, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); return o;
+}
+
+const robot = new T.Group(); scene.add(robot);
+const body = mesh(sph(.42), white, 0, .1, 0, 1, 1.05, .9);
+body.add(mesh(sph(.07), glow, 0, .12, .43));
+robot.add(body);
+
+const head = new T.Group(); head.position.y = .95; robot.add(head);
+head.add(mesh(sph(.5), white, 0, 0, 0, 1.1, .95, 1));
+head.add(mesh(sph(.42), dark, 0, .01, .3, 1.08, .8, .62));
+const eyes = new T.Group(); eyes.position.set(0, .05, .54); head.add(eyes);
+[-.17, .17].forEach(x => eyes.add(mesh(sph(.075), glow, x, 0, 0, 1, 1.35, .5)));
+const mouth = mesh(new T.TorusGeometry(.075, .016, 8, 20, Math.PI), glow, 0, -.1, .56);
+mouth.rotation.z = Math.PI; head.add(mouth);
+[-.3, .3].forEach(x => head.add(mesh(sph(.055), pink, x, -.08, .5, 1, .7, .3)));
+[-.55, .55].forEach(x => { const e = mesh(new T.CylinderGeometry(.11, .11, .1, 24), glow, x, 0, 0); e.rotation.z = Math.PI / 2; head.add(e); });
+head.add(mesh(new T.CylinderGeometry(.015, .015, .22, 8), grey, 0, .58, 0));
+const ball = mesh(sph(.06), glow, 0, .72, 0); head.add(ball);
+
+function arm(x) {
+  const g = new T.Group(); g.position.set(x, .3, 0);
+  g.add(mesh(sph(.09), grey));
+  g.add(mesh(new T.CapsuleGeometry(.075, .2, 6, 14), white, 0, -.2));
+  g.add(mesh(sph(.1), white, 0, -.4));
+  const f = mesh(new T.ConeGeometry(.04, .14, 12), glow, 0, -.52); f.rotation.x = Math.PI; g.add(f);
+  robot.add(g); return g;
+}
+const armL = arm(-.5), armR = arm(.5);
+function leg(x) {
+  const g = new T.Group(); g.position.set(x, -.28, 0);
+  g.add(mesh(new T.CapsuleGeometry(.08, .14, 6, 14), white, 0, -.12));
+  g.add(mesh(sph(.12), grey, 0, -.3, .04, 1, .6, 1.4));
+  robot.add(g); return g;
+}
+const legL = leg(-.18), legR = leg(.18);
+const halo = mesh(new T.CircleGeometry(.5, 32), new T.MeshBasicMaterial({ color: 0x5ab0ff, transparent: true, opacity: .22 }), 0, -.8, 0);
+halo.rotation.x = -Math.PI / 2; robot.add(halo);
+
+// ---------- Holat va joylashuv ----------
+let mode = 'sleep', curMod = null, talkUntil = 0, bubTimer;
+const POSE = { left: [-1.57, .2], 'slight left': [-2.36, .2], 'sharp left': [-.8, .2],
+  right: [-.2, 1.57], 'slight right': [-.2, 2.36], 'sharp right': [-.2, .8], straight: [-3.14, 3.14], uturn: [-3.14, 3.14] };
+const SAY = { left: 'Chapga buriling', right: "O'ngga buriling", 'slight left': 'Biroz chapga oling', 'slight right': "Biroz o'ngga oling",
+  'sharp left': 'Keskin chapga buriling', 'sharp right': "Keskin o'ngga buriling", straight: "To'g'ri yuring", uturn: 'Orqaga qayriling' };
+const place = (cx, cy, s) => {
+  box.style.transform = `translate(${cx - 100}px,${cy - 100}px) scale(${s})`;
+  bub.style.left = cx + 'px'; bub.style.top = (cy - 92 * s) + 'px';
+};
+function layout() {
+  // Uycha pastki chap burchakda (qidiruv paneli ustida), robot uning yonida
+  const h = innerHeight, sh = !sheetEl || sheetEl.style.display === 'none' ? 0 : sheetEl.offsetHeight;
+  const top = h - sh - 14 - 100;
+  house.style.top = top + 'px';
+  const p = { sleep: [58, top + 68, .38], idle: [150, top + 20, .55], point: [140, top - 6, .72] }[mode];
+  place(...p);
+}
+function say(text, ms) {
+  speak(text); ms = Math.max(ms, text.length * 90);
+  bub.className = 'on'; bub.textContent = text; talkUntil = performance.now() + ms;
+  clearTimeout(bubTimer); bubTimer = setTimeout(() => { if (mode === 'sleep') zzz(); else bub.className = ''; }, ms);
+}
+function zzz() { bub.className = 'on z'; bub.textContent = 'Z z z'; }
+function setMode(m, mod) {
+  mode = m; curMod = mod || null; box.classList.toggle('sleeping', m === 'sleep'); layout();
+  if (m === 'sleep') { clearTimeout(bubTimer); zzz(); } else if (bub.classList.contains('z')) bub.className = '';
+}
+const wake = () => mode === 'sleep' && setMode('idle');
+const sleep = () => mode !== 'sleep' && setMode('sleep');
+addEventListener('resize', layout);
+if (window.ResizeObserver && sheetEl) new ResizeObserver(layout).observe(sheetEl);
+[house, renderer.domElement].forEach(el => el.addEventListener('click', e => {
+  if (e.target.id === 'snd') return;
+  if (mode === 'sleep') { wake(); say('Salom! Men yordamga tayyorman', 3000); } else sleep();
+}));
+
+// ---------- Xurrak ovozi ----------
+let ac = null, soundOn = true, voice = null;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices();
+  voice = vs.find(v => /^uz/i.test(v.lang)) || vs.find(v => /^tr/i.test(v.lang)) || null;
+}
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function speak(text) {
+  if (!soundOn || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = voice ? voice.lang : 'uz-UZ'; if (voice) u.voice = voice; u.rate = .95;
+  speechSynthesis.speak(u);
+}
+document.addEventListener('pointerdown', () => {
+  if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state === 'suspended') ac.resume();
+});
+document.getElementById('snd').onclick = e => {
+  e.stopPropagation(); soundOn = !soundOn; if (!soundOn && window.speechSynthesis) speechSynthesis.cancel(); e.target.textContent = soundOn ? '🔊' : '🔇';
+};
+setInterval(() => {
+  if (!ac || !soundOn || mode !== 'sleep') return;
+  const t = ac.currentTime, n = ac.sampleRate * 1.6, buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  const s = ac.createBufferSource(); s.buffer = buf;
+  const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 220;
+  const g = ac.createGain(); g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(.3, t + .6); g.gain.linearRampToValueAtTime(0, t + 1.5);
+  s.connect(f); f.connect(g); g.connect(ac.destination); s.start(t);
+}, 3500);
+
+// ---------- Navigatordan keladigan hodisalar ----------
+let nowSaid = false;
+addEventListener('routeready', () => { setMode('idle'); say("Marshrut tayyor. Yo'lga chiqamizmi?", 4000); });
+addEventListener('routecancel', () => setTimeout(sleep, 1500));
+addEventListener('maneuver', e => {
+  const { modifier, type, distance } = e.detail, rd = Math.max(10, Math.round(distance / 10) * 10);
+  if (type === 'arrive') {
+    if (distance < 60) { if (curMod !== 'arrive') { setMode('idle', 'arrive'); say('Manzilga yetdik', 4000); } }
+    else if (distance < 250 && mode === 'sleep') setMode('idle');
+    return;
+  }
+  const what = SAY[modifier] || "to'g'ri yuring";
+  if (distance < 250) {
+    if (mode !== 'point' || curMod !== modifier) { setMode('point', modifier); nowSaid = false; say(rd + ' metrdan keyin ' + what, 4500); }
+    else if (distance < 60 && !nowSaid) { nowSaid = true; say('Hozir ' + what, 3000); }
+  } else if (distance > 700) sleep();
+  else if (mode !== 'idle') setMode('idle');
+});
+
+// ---------- Animatsiya ----------
+const cur = { aL: -.2, aR: .2, hy: 0, hx: 0, eye: 1 };
+const k = (a, b, s = .12) => a + (b - a) * s;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const t = now / 1000, sl = mode === 'sleep';
+  let aL = -.25 + Math.sin(t * 2) * .12, aR = .25 - Math.sin(t * 2 + 1) * .12, hy = Math.sin(t * .8) * .15, hx = 0, eye = 1;
+  if (sl) { aL = -.05; aR = .05; hy = 0; hx = .55; eye = .08; }
+  else if (mode === 'point') {
+    [aL, aR] = POSE[curMod] || POSE.straight;
+    const wig = Math.sin(t * 6) * .08; aL += aL < -.5 ? wig : 0; aR += aR > .5 ? wig : 0;
+    hy = /left/.test(curMod) ? -.35 : /right/.test(curMod) ? .35 : 0;
+  }
+  if (!sl && t % 4 < .12) eye = .1;
+  cur.aL = k(cur.aL, aL); cur.aR = k(cur.aR, aR); cur.hy = k(cur.hy, hy); cur.hx = k(cur.hx, hx); cur.eye = k(cur.eye, eye, .35);
+  armL.rotation.z = cur.aL; armR.rotation.z = cur.aR;
+  head.rotation.y = cur.hy; head.rotation.x = cur.hx; eyes.scale.y = cur.eye;
+  mouth.scale.y = now < talkUntil ? .4 + Math.abs(Math.sin(t * 14)) * .9 : (sl ? .5 : 1);
+  robot.position.y = -.25 + (sl ? Math.sin(t * 1.3) * .02 : Math.sin(t * 2) * .1);
+  robot.rotation.y = k(robot.rotation.y, mode === 'point' && curMod === 'uturn' ? robot.rotation.y + .3 : 0, sl ? .1 : 1);
+  const sw = sl ? 0 : Math.sin(t * 2) * .18;
+  legL.rotation.x = sw; legR.rotation.x = -sw;
+  body.scale.setScalar(1 + Math.sin(t * (sl ? 1.3 : 2)) * .02);
+  halo.visible = !sl; halo.scale.setScalar(1 + Math.sin(t * 3) * .1);
+  ball.material.emissiveIntensity = .8 + Math.sin(t * 4) * .4;
+  renderer.render(scene, cam);
+}
+setMode('sleep'); layout(); requestAnimationFrame(loop);
+})();
